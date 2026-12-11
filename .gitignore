@@ -1,6 +1,9 @@
 __pycache__/
+*.pyc
+.venv/
+node_modules/
+frontend/dist/
 dist/
 build/
 *.spec
-test-*.txt
-test-*.csv
+.pytest_cache/

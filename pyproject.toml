@@ -1,0 +1,13 @@
+[project]
+name = "refcheck"
+version = "3.0.0"
+description = "引真 RefCheck · 本地参考文献核查工具"
+requires-python = ">=3.9"
+dependencies = ["pywebview>=5.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["backend"]
