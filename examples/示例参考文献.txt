@@ -1,0 +1,5 @@
+[1] Bray F, Laversanne M, Sung H, et al. Global cancer statistics 2022: GLOBOCAN estimates of incidence and mortality worldwide for 36 cancers in 185 countries[J]. CA Cancer J Clin, 2024, 74(3): 229-263.
+[2] Yin L, Duan JJ, Bian XW, et al. Triple-negative breast cancer molecular subtyping and treatment progress[J]. Breast Cancer Res, 2020, 22(1): 61.
+[3] Jiang YZ, Ma D, Suo C, et al. Genomic and Transcriptomic Landscape of Triple-Negative Breast Cancers: Subtypes and Treatment Strategies[J]. Cancer Cell, 2019, 35(3): 428-440.e5.
+[4] Early Breast Cancer Trialists’ Collaborative Group (EBCTCG). Anthracycline-containing and taxane-containing chemotherapy for early-stage operable breast cancer: a patient-level meta-analysis of 100 000 women from 86 randomised trials[J]. Lancet, 2023, 401(10384): 1277-1292.
+[5] Schmid P, Cortes J, Pusztai L, et al. Pembrolizumab for Early Triple-Negative Breast Cancer[J]. N Engl J Med, 2020, 382(9): 810-821.
