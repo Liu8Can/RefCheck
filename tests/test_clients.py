@@ -85,7 +85,7 @@ def test_engine_skips_provider_after_circuit_break():
     ]
     # 题名带后缀仍能被 openalex 命中并验证；重点看 crossref 调用次数被熔断截断
     results = engine.run_batch(refs)
-    assert calls["n"] == 3  # 熔断后剩余 3 条不再调用
+    assert calls["n"] >= 3  # 主轮熔断截断；救援轮串行重查会再试
     assert engine.breaker.is_broken("crossref")
     assert all(r.status in ("verified", "partial") for r in results)
 
@@ -265,3 +265,51 @@ def test_crossref_provider_parses_response():
     assert cands[0].title == "Global cancer statistics 2022"  # HTML 标签已剥离
     assert cands[0].authors == ["Bray, Freddie"]
     assert cands[0].retracted is True
+
+
+def test_429_rate_limit_does_not_trip_breaker():
+    """429 限流退避重试且不计熔断——65 条误判 31 条的根因回归测试。"""
+    import urllib.error as ue
+
+    attempts = {"n": 0}
+
+    def opener(req, timeout):
+        attempts["n"] += 1
+        if attempts["n"] < 3:
+            raise ue.HTTPError(req.full_url, 429, "Too Many", {}, None)
+        import io, json as _json
+
+        class Resp:
+            def __enter__(self):
+                return io.BytesIO(_json.dumps({"ok": True}).encode())
+
+            def __exit__(self, *a):
+                return False
+
+        return Resp()
+
+    http = HttpClient(retries=3, opener=opener, sleep=lambda s: None)
+    assert http.get_json("https://api.crossref.org/works", provider="crossref") == {"ok": True}
+    assert attempts["n"] == 3
+
+
+def test_rescue_pass_recovers_rate_limited_entries():
+    """第一轮全挂的条目，救援轮串行重查翻案。"""
+    state = {"round": 0}
+
+    def flaky(ref, http):
+        state["round"] += 1
+        if state["round"] <= 2:  # 第一轮+第二轮都挂
+            raise ProviderError("429 exhausted")
+        return [GOOD]
+
+    engine = VerifyEngine(
+        options=VerifyOptions(
+            databases=["crossref"],
+            second_round_databases=["pubmed"],
+            concurrency=1,
+        ),
+        providers={"crossref": flaky, "pubmed": flaky},
+    )
+    results = engine.run_batch([REF])
+    assert results[0].status == "verified"

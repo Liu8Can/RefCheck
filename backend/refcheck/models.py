@@ -107,7 +107,7 @@ class VerifyOptions:
     )
     concurrency: int = 8
     timeout_seconds: float = 15.0
-    circuit_breaker_threshold: int = 3
+    circuit_breaker_threshold: int = 5
 
 
 @dataclass
@@ -116,3 +116,4 @@ class ProgressEvent:
     total: int
     eta_seconds: float | None = None
     circuit_broken: list[str] = field(default_factory=list)  # 已熔断跳过的数据源
+    log: str = ""  # 本次事件附带的日志行（前端日志面板实时追加）

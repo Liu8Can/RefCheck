@@ -37,12 +37,12 @@ const DATABASES: { id: DatabaseId; label: string; secondRound?: boolean }[] = [
 
 const STATUS_META: Record<
   Status,
-  { label: string; variant: "emerald" | "amber" | "rose" | "slate" }
+  { label: string; variant: "emerald" | "amber" | "rose" | "slate" | "violet" }
 > = {
   verified: { label: "已验证", variant: "emerald" },
   partial: { label: "部分匹配", variant: "amber" },
   not_found: { label: "未找到", variant: "rose" },
-  error: { label: "解析失败", variant: "slate" },
+  error: { label: "异常/重试", variant: "violet" },
 };
 
 interface Toast {
@@ -69,6 +69,10 @@ export default function App() {
   const [selected, setSelected] = useState<CheckResult | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [filter, setFilter] = useState<"all" | Status | "bad">("all");
+  const logBoxRef = useRef<HTMLDivElement>(null);
   const toastId = useRef(0);
   const brokenSeen = useRef<Set<string>>(new Set());
 
@@ -97,8 +101,12 @@ export default function App() {
 
   useEffect(() => {
     window.__refcheck_progress = (event) => {
+      if (event.log) {
+        setLogs((prev) => [...prev.slice(-2000), event.log as string]);
+      }
+      if (event.total == null) return;
       setProgress(event);
-      for (const source of event.circuit_broken) {
+      for (const source of event.circuit_broken ?? []) {
         if (!brokenSeen.current.has(source)) {
           brokenSeen.current.add(source);
           pushToast(`${source} 连续失败，已自动熔断跳过该数据源`);
@@ -110,17 +118,32 @@ export default function App() {
     };
   }, [pushToast]);
 
+  useEffect(() => {
+    const box = logBoxRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [logs, consoleOpen]);
+
   const counts = useMemo(() => {
     const c = { verified: 0, partial: 0, not_found: 0, error: 0 };
     for (const r of results) c[r.status] += 1;
     return c;
   }, [results]);
 
+  const visibleResults = useMemo(() => {
+    if (filter === "all") return results;
+    if (filter === "bad")
+      return results.filter((r) => r.status === "not_found" || r.status === "error");
+    return results.filter((r) => r.status === filter);
+  }, [results, filter]);
+
   async function handleVerify() {
     const a = api();
     if (!a || refs.length === 0) return;
     setRunning(true);
     setResults([]);
+    setLogs([]);
+    setFilter("all");
+    setConsoleOpen(true);
     setProgress({ done: 0, total: refs.length, eta_seconds: null, circuit_broken: [] });
     brokenSeen.current.clear();
     try {
@@ -133,7 +156,7 @@ export default function App() {
         ).map((d) => d.id),
         concurrency,
         timeout_seconds: 15,
-        circuit_breaker_threshold: 3,
+        circuit_breaker_threshold: 5,
       });
       setResults(out);
       setInputOpen(false);
@@ -178,7 +201,8 @@ export default function App() {
 
   return (
     <div className="min-h-full bg-[#F8FAFC] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <header className="mx-auto flex max-w-6xl items-center justify-between px-6 pt-8 pb-4">
+      <header className="sticky top-0 z-30 border-b border-slate-200/60 bg-[#F8FAFC]/80 backdrop-blur-xl dark:border-slate-800/60 dark:bg-slate-950/80">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
             <ShieldCheck className="h-5 w-5" />
@@ -200,9 +224,10 @@ export default function App() {
         >
           {dark ? <Sun /> : <Moon />}
         </Button>
+        </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-4 px-6 pb-16">
+      <main className="mx-auto max-w-6xl space-y-4 px-6 pt-5 pb-16">
         {/* 输入区 */}
         <Card className="p-5">
           <button
@@ -330,39 +355,63 @@ export default function App() {
 
         {/* 结果区 */}
         {results.length > 0 && (
+          <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {(
+              [
+                { key: "all", label: "总计", value: results.length, accent: "text-slate-900 dark:text-slate-100", bar: "bg-slate-900 dark:bg-slate-100" },
+                { key: "verified", label: "已验证", value: counts.verified, accent: "text-emerald-600 dark:text-emerald-400", bar: "bg-emerald-500" },
+                { key: "partial", label: "部分匹配", value: counts.partial, accent: "text-amber-600 dark:text-amber-400", bar: "bg-amber-500" },
+                { key: "bad", label: "未找到 / 异常", value: counts.not_found + counts.error, accent: "text-rose-600 dark:text-rose-400", bar: "bg-rose-500" },
+              ] as const
+            ).map((card) => (
+              <button
+                key={card.key}
+                onClick={() => setFilter(card.key)}
+                className={cn(
+                  "rounded-xl border bg-white p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-px hover:shadow-md dark:bg-slate-900",
+                  filter === card.key
+                    ? "border-slate-900 ring-1 ring-slate-900 dark:border-slate-100 dark:ring-slate-100"
+                    : "border-slate-200/80 dark:border-slate-800",
+                )}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400">
+                    {card.label}
+                  </span>
+                  <span className={cn("h-1.5 w-6 rounded-full", card.bar)} />
+                </div>
+                <div className={cn("mt-2 text-3xl font-semibold tabular-nums", card.accent)}>
+                  {card.value}
+                </div>
+                <div className="mt-1 text-xs text-slate-400 tabular-nums">
+                  {results.length > 0
+                    ? `${Math.round((card.value / results.length) * 100)}%`
+                    : "—"}
+                  {card.key === "bad" && counts.error > 0 &&
+                    ` · 其中异常 ${counts.error}`}
+                </div>
+              </button>
+            ))}
+          </div>
           <Card className="overflow-hidden">
-            <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
               <span className="text-sm font-medium">
                 核查结果
                 <span className="ml-2 text-slate-500 tabular-nums dark:text-slate-400">
-                  共 {results.length} 条
+                  {filter === "all"
+                    ? `共 ${results.length} 条`
+                    : `筛选后 ${visibleResults.length} 条`}
                 </span>
               </span>
-              <Badge variant="emerald">
-                已验证 <span className="tabular-nums">{counts.verified}</span>
-              </Badge>
-              <Badge variant="amber">
-                部分匹配 <span className="tabular-nums">{counts.partial}</span>
-              </Badge>
-              <Badge variant="rose">
-                未找到 <span className="tabular-nums">{counts.not_found}</span>
-              </Badge>
               <div className="ml-auto flex gap-2">
                 <Button variant="secondary" size="sm" onClick={() => handleExport("csv")}>
                   <Download /> CSV
                 </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => handleExport("gbt7714")}
-                >
+                <Button variant="secondary" size="sm" onClick={() => handleExport("gbt7714")}>
                   <Download /> 修正版
                 </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => handleExport("bibtex")}
-                >
+                <Button variant="secondary" size="sm" onClick={() => handleExport("bibtex")}>
                   <Download /> BibTeX
                 </Button>
                 <Button variant="secondary" size="sm" onClick={() => handleExport("json")}>
@@ -372,7 +421,7 @@ export default function App() {
             </div>
 
             <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
-              {results.map((r) => (
+              {visibleResults.map((r) => (
                 <li key={r.index}>
                   <button
                     onClick={() => setSelected(r)}
@@ -394,15 +443,45 @@ export default function App() {
                         ]
                           .filter(Boolean)
                           .join(" · ")}
+                        {r.status === "error" && r.error
+                          ? r.error
+                          : ""}
                         {r.duplicate_of != null &&
                           ` · 与第 ${r.duplicate_of + 1} 条重复`}
                         {r.retracted && " · 已撤稿"}
                       </span>
                     </span>
-                    <span className="hidden shrink-0 gap-3 text-xs text-slate-500 tabular-nums md:flex dark:text-slate-400">
-                      <span>题名 {r.scores.title.toFixed(2)}</span>
-                      <span>作者 {r.scores.author.toFixed(2)}</span>
-                      <span>刊名 {r.scores.venue.toFixed(2)}</span>
+                    <span className="hidden shrink-0 items-center gap-3 md:flex">
+                      {r.source && (
+                        <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                          {r.source}
+                        </span>
+                      )}
+                      <span className="flex items-center gap-2">
+                        <span className="h-1 w-16 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                          <span
+                            className={cn(
+                              "block h-full rounded-full",
+                              r.status === "verified"
+                                ? "bg-emerald-500"
+                                : r.status === "partial"
+                                  ? "bg-amber-500"
+                                  : r.status === "error"
+                                    ? "bg-violet-500"
+                                    : "bg-rose-500",
+                            )}
+                            style={{ width: `${Math.round(r.confidence * 100)}%` }}
+                          />
+                        </span>
+                        <span className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                          {r.confidence.toFixed(2)}
+                        </span>
+                      </span>
+                      <span className="hidden gap-3 text-xs text-slate-500 tabular-nums lg:flex dark:text-slate-400">
+                        <span>题名 {r.scores.title.toFixed(2)}</span>
+                        <span>作者 {r.scores.author.toFixed(2)}</span>
+                        <span>刊名 {r.scores.venue.toFixed(2)}</span>
+                      </span>
                     </span>
                     <Badge variant={STATUS_META[r.status].variant}>
                       {STATUS_META[r.status].label}
@@ -412,6 +491,7 @@ export default function App() {
               ))}
             </ul>
           </Card>
+          </>
         )}
 
         {results.length === 0 && !running && (
@@ -420,6 +500,64 @@ export default function App() {
             判定为未找到的条目不会生成修正版，避免把疑似条目当正确答案。
           </p>
         )}
+
+        {/* 实时诊断日志终端 */}
+        <Card className="overflow-hidden">
+          <button
+            className="flex w-full items-center justify-between px-5 py-3 text-left"
+            onClick={() => setConsoleOpen((o) => !o)}
+          >
+            <span className="flex items-center gap-2 text-sm font-medium">
+              <span
+                className={cn(
+                  "h-2 w-2 rounded-full",
+                  running ? "animate-pulse bg-emerald-500" : "bg-slate-300 dark:bg-slate-600",
+                )}
+              />
+              实时诊断日志
+              <span className="text-xs text-slate-400 tabular-nums">
+                {logs.length} 行 · 同步写入 ~/.refcheck/refcheck.log
+              </span>
+            </span>
+            <ChevronDown
+              className={cn(
+                "h-4 w-4 text-slate-400 transition-transform",
+                consoleOpen && "rotate-180",
+              )}
+            />
+          </button>
+          {consoleOpen && (
+            <div
+              ref={logBoxRef}
+              className="max-h-72 overflow-y-auto border-t border-slate-800 bg-slate-950 px-5 py-3 font-mono text-[11px] leading-relaxed text-slate-300"
+              style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}
+            >
+              {logs.length === 0 ? (
+                <p className="text-slate-500">
+                  暂无日志。开始核查后，这里实时打印每条的解析字段、API 请求与状态码、打分与判定。
+                </p>
+              ) : (
+                logs.map((line, i) => (
+                  <div
+                    key={i}
+                    className={cn(
+                      "whitespace-pre-wrap break-all",
+                      line.includes("→ HTTP 429") || line.includes("限流")
+                        ? "text-amber-400"
+                        : line.includes("失败") || line.includes("熔断")
+                          ? "text-rose-400"
+                          : line.includes("verified") || line.includes("救援成功")
+                            ? "text-emerald-400"
+                            : undefined,
+                    )}
+                  >
+                    {line}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </Card>
       </main>
 
       {selected && (
@@ -634,20 +772,36 @@ function DetailDrawer({
 
           {r.corrected_reference ? (
             <section>
-              <h3 className="mb-2 text-xs font-medium tracking-wide text-slate-400 uppercase">
-                GB/T 7714 修正版
-              </h3>
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="text-xs font-medium tracking-wide text-slate-400 uppercase">
+                  GB/T 7714 修正版
+                </h3>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onCopy(r.corrected_reference)}
+                >
+                  <Copy /> 一键复制修正版
+                </Button>
+              </div>
               <p className="rounded-xl bg-emerald-50/70 p-4 text-sm leading-relaxed break-words dark:bg-emerald-500/10">
                 {r.corrected_reference}
               </p>
             </section>
           ) : (
-            r.status === "not_found" && (
+            r.status === "error" ? (
+              <p className="rounded-xl bg-violet-50 p-4 text-sm text-violet-700 dark:bg-violet-500/10 dark:text-violet-400">
+                这条是请求异常（限流/超时/熔断），不是文献不存在。原因：
+                {r.error || "见诊断日志"}。稍后重新核查即可，异常条目不会写入缓存。
+              </p>
+            ) : (
+              r.status === "not_found" && (
               <p className="flex gap-2 rounded-xl bg-rose-50 p-4 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-400">
                 <Loader2 className="hidden" />
                 未找到可靠匹配，不生成修正版——请人工核对这条文献是否真实存在，
                 中文期刊可再查知网/万方。
               </p>
+              )
             )
           )}
         </div>

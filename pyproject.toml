@@ -1,6 +1,6 @@
 [project]
 name = "refcheck"
-version = "3.0.0"
+version = "3.1.0"
 description = "引真 RefCheck · 本地参考文献核查工具"
 requires-python = ">=3.9"
 dependencies = ["pywebview>=5.0"]

@@ -77,6 +77,8 @@ export interface ProgressEvent {
   eta_seconds: number | null;
   /** 本轮已熔断跳过的数据源，前端据此弹 Toast */
   circuit_broken: string[];
+  /** 实时诊断日志行 */
+  log?: string;
 }
 
 export type ExportFormat = "csv" | "gbt7714" | "bibtex" | "json";

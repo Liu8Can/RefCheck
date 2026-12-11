@@ -12,7 +12,7 @@ from typing import Callable
 from ..parsers.reference import clean_title
 from ..models import Candidate, ParsedReference
 from ..parsers.reference import YEAR_RE
-from .base import HttpClient
+from .base import CONTACT_MAILTO, HttpClient
 
 Provider = Callable[[ParsedReference, HttpClient], list[Candidate]]
 
@@ -28,19 +28,21 @@ PROVIDER_LABELS = {
 def search_crossref(ref: ParsedReference, http: HttpClient) -> list[Candidate]:
     if ref.doi:
         data = http.get_json(
-            "https://api.crossref.org/works/" + urllib.parse.quote(ref.doi, safe="")
+            "https://api.crossref.org/works/" + urllib.parse.quote(ref.doi, safe=""),
+            provider="crossref",
         )
         items = [data["message"]] if data and data.get("message") else []
     else:
         params = urllib.parse.urlencode(
             {
                 "query.title": ref.title,
+                "mailto": CONTACT_MAILTO,
                 "rows": 5,
                 "select": "DOI,title,author,published,issued,container-title,"
                 "volume,issue,page,URL,update-to",
             }
         )
-        data = http.get_json(f"https://api.crossref.org/works?{params}")
+        data = http.get_json(f"https://api.crossref.org/works?{params}", provider="crossref")
         items = (data or {}).get("message", {}).get("items", [])
     out: list[Candidate] = []
     for it in items:
@@ -83,18 +85,19 @@ def search_openalex(ref: ParsedReference, http: HttpClient) -> list[Candidate]:
         url = "https://api.openalex.org/works/doi:" + urllib.parse.quote(
             ref.doi, safe=""
         )
-        data = http.get_json(url)
+        data = http.get_json(url, provider="openalex")
         items = [data] if data and data.get("id") else []
     else:
         params = urllib.parse.urlencode(
             {
                 "search": ref.title,
+                "mailto": CONTACT_MAILTO,
                 "per-page": 5,
                 "select": "id,doi,title,authorships,publication_year,"
                 "primary_location,biblio",
             }
         )
-        data = http.get_json(f"https://api.openalex.org/works?{params}")
+        data = http.get_json(f"https://api.openalex.org/works?{params}", provider="openalex")
         items = (data or {}).get("results", [])
     out: list[Candidate] = []
     for it in items:
@@ -132,7 +135,8 @@ def search_europepmc(ref: ParsedReference, http: HttpClient) -> list[Candidate]:
             {"query": q, "format": "json", "pageSize": 5, "resultType": "core"}
         )
         data = http.get_json(
-            f"https://www.ebi.ac.uk/europepmc/webservices/rest/search?{params}"
+            f"https://www.ebi.ac.uk/europepmc/webservices/rest/search?{params}",
+            provider="europepmc",
         )
         return (data or {}).get("resultList", {}).get("result", [])
 
@@ -178,14 +182,15 @@ def search_semanticscholar(
             + urllib.parse.quote(ref.doi, safe="")
             + f"?fields={fields}"
         )
-        data = http.get_json(url)
+        data = http.get_json(url, provider="semanticscholar")
         items = [data] if data and data.get("title") else []
     else:
         params = urllib.parse.urlencode(
             {"query": ref.title, "limit": 5, "fields": fields}
         )
         data = http.get_json(
-            f"https://api.semanticscholar.org/graph/v1/paper/search?{params}"
+            f"https://api.semanticscholar.org/graph/v1/paper/search?{params}",
+            provider="semanticscholar",
         )
         items = (data or {}).get("data", []) or []
     out: list[Candidate] = []
@@ -211,7 +216,8 @@ def search_pubmed(ref: ParsedReference, http: HttpClient) -> list[Candidate]:
         {"db": "pubmed", "term": term, "retmode": "json", "retmax": 5}
     )
     data = http.get_json(
-        f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?{params}"
+        f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?{params}",
+        provider="pubmed",
     )
     ids = (data or {}).get("esearchresult", {}).get("idlist", [])
     if not ids:
@@ -220,7 +226,8 @@ def search_pubmed(ref: ParsedReference, http: HttpClient) -> list[Candidate]:
         {"db": "pubmed", "id": ",".join(ids), "retmode": "json"}
     )
     data = http.get_json(
-        f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?{params}"
+        f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?{params}",
+        provider="pubmed",
     )
     result = (data or {}).get("result", {})
     out: list[Candidate] = []

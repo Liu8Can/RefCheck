@@ -87,26 +87,38 @@ class Api:
             concurrency=int(options.get("concurrency") or 8),
             timeout_seconds=float(options.get("timeout_seconds") or 15),
             circuit_breaker_threshold=int(
-                options.get("circuit_breaker_threshold") or 3
+                options.get("circuit_breaker_threshold") or 5
             ),
         )
-        self._engine = VerifyEngine(options=opts, cache=self._cache)
         parsed = [_ref_from_dict(r) for r in refs]
 
-        def on_progress(event) -> None:
+        log_path = Path.home() / ".refcheck" / "refcheck.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+
+        def push(payload: dict) -> None:
             if self._window is not None:
-                payload = json.dumps(
-                    {
-                        "done": event.done,
-                        "total": event.total,
-                        "eta_seconds": event.eta_seconds,
-                        "circuit_broken": event.circuit_broken,
-                    }
-                )
                 self._window.evaluate_js(
-                    f"window.__refcheck_progress && "
-                    f"window.__refcheck_progress({payload})"
+                    "window.__refcheck_progress && "
+                    f"window.__refcheck_progress({json.dumps(payload, ensure_ascii=False)})"
                 )
+
+        def on_log(line: str) -> None:
+            with log_path.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+            push({"log": line})
+
+        self._engine = VerifyEngine(options=opts, cache=self._cache, on_log=on_log)
+
+        def on_progress(event) -> None:
+            push(
+                {
+                    "done": event.done,
+                    "total": event.total,
+                    "eta_seconds": event.eta_seconds,
+                    "circuit_broken": event.circuit_broken,
+                    "log": event.log,
+                }
+            )
 
         results = self._engine.run_batch(parsed, on_progress=on_progress)
         return [r.to_dict() for r in results]
