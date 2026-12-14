@@ -1,0 +1,19 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版本标签（如 v4.0.0）
+        required: true
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.version }}
+          name: 引真 RefCheck ${{ inputs.version }}
+          body_path: RELEASE_NOTES.md
