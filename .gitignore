@@ -1,9 +1,4 @@
-__pycache__/
-*.pyc
-.venv/
 node_modules/
-frontend/dist/
-dist/
-build/
-*.spec
-.pytest_cache/
+.next/
+.env*.local
+*.log
